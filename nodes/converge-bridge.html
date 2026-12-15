@@ -1,0 +1,117 @@
+<script type="text/javascript">
+(function () {
+    function esc(s) { return $("<div>").text(s == null ? "" : String(s)).html(); }
+
+    function mostraStatus(id) {
+        var alvo = $("#converge-bridge-painel");
+        if (!id) { alvo.html("<i>Salve e implante (Deploy) a bridge para ver o pareamento.</i>"); return; }
+        $.getJSON("converge-alexa/" + id + "/status").done(function (s) {
+            if (!s.implantada) { alvo.html("<i>Bridge ainda não implantada. Faça o Deploy e reabra esta tela.</i>"); return; }
+            var h = "";
+            if (s.erro) h += '<p style="color:#c0392b"><b>Erro:</b> ' + esc(s.erro) + "</p>";
+            h += "<p><b>Rede:</b> " + (s.online ? "online" : "offline") + " (UDP " + esc(s.porta) + ")" +
+                 " &nbsp; <b>Pareada:</b> " + (s.pareada ? "sim (" + esc(s.controladores) + " controlador(es))" : "não") +
+                 " &nbsp; <b>Dispositivos:</b> " + esc(s.dispositivos) + "</p>";
+            if (!s.pareada && s.codigoManual) {
+                h += '<div style="display:flex;gap:16px;align-items:center">' +
+                     '<div style="background:#fff;padding:6px;border:1px solid #ccc">' + s.qrSvg + "</div>" +
+                     "<div><div>No app Alexa: <b>Dispositivos &rarr; + &rarr; Adicionar dispositivo &rarr; Outro &rarr; Matter</b></div>" +
+                     '<div style="margin-top:8px">Código manual:</div>' +
+                     '<div style="font-size:22px;font-family:monospace;letter-spacing:2px">' + esc(s.codigoManual) + "</div></div></div>";
+            }
+            if (s.eventos && s.eventos.length) {
+                h += '<details style="margin-top:10px"><summary>Últimos eventos</summary><div style="max-height:160px;overflow:auto;font-family:monospace;font-size:11px">';
+                s.eventos.forEach(function (e) { h += esc(e.t.replace("T", " ").slice(0, 19)) + " &nbsp; " + esc(e.texto) + "<br>"; });
+                h += "</div></details>";
+            }
+            alvo.html(h);
+        }).fail(function () { alvo.html("<i>Não foi possível consultar a bridge.</i>"); });
+    }
+
+    function testaRede(id, porta) {
+        var alvo = $("#converge-bridge-rede");
+        alvo.html("<i>Testando...</i>");
+        $.getJSON("converge-alexa/" + (id || "novo") + "/netcheck", { port: porta }).done(function (r) {
+            var h = '<table style="width:100%;font-size:12px">';
+            r.checks.forEach(function (c) {
+                var cor = c.ok === true ? "#27ae60" : c.ok === false ? "#c0392b" : "#e67e22";
+                var sim = c.ok === true ? "OK" : c.ok === false ? "FALHA" : "ATENÇÃO";
+                h += '<tr><td style="vertical-align:top;white-space:nowrap;color:' + cor + '"><b>' + sim + "</b></td>" +
+                     '<td style="padding:0 0 6px 8px"><b>' + esc(c.titulo) + "</b>: " + esc(c.detalhe) +
+                     (c.dica ? '<br><span style="color:#666">' + esc(c.dica) + "</span>" : "") + "</td></tr>";
+            });
+            h += "</table>";
+            alvo.html(h);
+            alvo.data("relatorio", r);
+            $("#converge-bridge-baixar").show();
+        }).fail(function () { alvo.html("<i>Falha ao executar o teste.</i>"); });
+    }
+
+    RED.nodes.registerType("converge-bridge", {
+        category: "config",
+        defaults: {
+            name: { value: "Converge", required: true },
+            port: { value: 5540, required: true, validate: RED.validators.number() }
+        },
+        label: function () { return this.name || "Converge bridge"; },
+        oneditprepare: function () {
+            var node = this;
+            mostraStatus(node.id);
+            $("#converge-bridge-atualizar").on("click", function () { mostraStatus(node.id); });
+            $("#converge-bridge-testar").on("click", function () { testaRede(node.id, $("#node-config-input-port").val()); });
+            $("#converge-bridge-baixar").hide().on("click", function () {
+                var r = $("#converge-bridge-rede").data("relatorio");
+                if (!r) return;
+                var blob = new Blob([JSON.stringify(r, null, 2)], { type: "application/json" });
+                var a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = "diagnostico-rede-" + r.host + ".json";
+                a.click();
+            });
+            $("#converge-bridge-reset").on("click", function () {
+                if (!window.confirm("Apagar o pareamento desta bridge?\n\nA Alexa perderá todos os dispositivos dela. Depois, remova também a bridge no app Alexa e pareie de novo com o novo código.")) return;
+                $.post("converge-alexa/" + node.id + "/reset").done(function () { mostraStatus(node.id); })
+                    .fail(function (x) { RED.notify("Falha no reset: " + (x.responseJSON && x.responseJSON.erro || x.statusText), "error"); });
+            });
+        }
+    });
+})();
+</script>
+
+<script type="text/html" data-template-name="converge-bridge">
+    <div class="form-row">
+        <label for="node-config-input-name"><i class="fa fa-tag"></i> Nome</label>
+        <input type="text" id="node-config-input-name" placeholder="Converge">
+    </div>
+    <div class="form-row">
+        <label for="node-config-input-port"><i class="fa fa-plug"></i> Porta UDP</label>
+        <input type="text" id="node-config-input-port" style="width:100px">
+    </div>
+    <hr>
+    <div class="form-row">
+        <b>Pareamento</b>
+        <button type="button" class="red-ui-button red-ui-button-small" id="converge-bridge-atualizar" style="margin-left:10px"><i class="fa fa-refresh"></i> Atualizar</button>
+        <button type="button" class="red-ui-button red-ui-button-small" id="converge-bridge-reset" style="margin-left:6px"><i class="fa fa-trash"></i> Apagar pareamento</button>
+    </div>
+    <div id="converge-bridge-painel" style="margin-bottom:14px"></div>
+    <hr>
+    <div class="form-row">
+        <b>Diagnóstico de rede</b>
+        <button type="button" class="red-ui-button red-ui-button-small" id="converge-bridge-testar" style="margin-left:10px"><i class="fa fa-stethoscope"></i> Testar rede</button>
+        <button type="button" class="red-ui-button red-ui-button-small" id="converge-bridge-baixar" style="margin-left:6px"><i class="fa fa-download"></i> Baixar relatório</button>
+    </div>
+    <div id="converge-bridge-rede"></div>
+</script>
+
+<script type="text/html" data-help-name="converge-bridge">
+    <p>Bridge Matter que apresenta os dispositivos do Node-RED à Alexa, sem skill.</p>
+    <p>Pareie uma única vez: todos os nós Converge ligados a esta bridge aparecem na Alexa automaticamente.</p>
+    <h3>Pareamento</h3>
+    <p>Depois do Deploy, reabra esta tela para ver o QR code e o código manual. No app Alexa:
+    Dispositivos &rarr; + &rarr; Adicionar dispositivo &rarr; Outro &rarr; Matter.</p>
+    <h3>Diagnóstico de rede</h3>
+    <p><b>Testar rede</b> confere IPv6 link-local, interfaces, portas UDP e execução em container, e indica o que corrigir.
+    O relatório pode ser baixado para análise remota.</p>
+    <h3>Observação</h3>
+    <p>Esta bridge usa identificadores de teste do Matter (não certificada).</p>
+</script>

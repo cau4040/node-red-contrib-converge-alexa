@@ -1,0 +1,103 @@
+<script type="text/javascript">
+RED.nodes.registerType("converge-tv", {
+    category: "converge",
+    color: "#C0C0C0",
+    defaults: {
+        name: { value: "TV sala", required: true },
+        bridge: { value: "", type: "converge-bridge", required: true },
+        nomeVolume: { value: "Volume sala" },
+        apps: { value: [{ nome: "Netflix sala", valor: "netflix" }, { nome: "Prime sala", valor: "prime" }] },
+        mapa: { value: "" },
+        passa: { value: false }
+    },
+    inputs: 1,
+    outputs: 1,
+    icon: "font-awesome/fa-television",
+    paletteLabel: "tv",
+    label: function () { return this.name || "tv"; },
+    oneditprepare: function () {
+        $("#node-input-mapa").typedInput({ type: "json", types: ["json"] });
+        var lista = $("#node-input-apps-container").css("min-height", "120px").editableList({
+            addItem: function (linha, i, dado) {
+                linha.css({ display: "flex", gap: "6px" });
+                $('<input type="text" class="cv-app-nome" placeholder="Nome falado (ex.: Netflix sala)" style="flex:1">').val(dado.nome || "").appendTo(linha);
+                $('<input type="text" class="cv-app-valor" placeholder="Valor em msg.code (ex.: netflix ou código IR)" style="flex:1">').val(dado.valor || "").appendTo(linha);
+            },
+            removable: true,
+            sortable: true
+        });
+        (this.apps || []).forEach(function (a) { lista.editableList("addItem", a); });
+    },
+    oneditsave: function () {
+        var apps = [];
+        $("#node-input-apps-container").editableList("items").each(function () {
+            var nome = $(this).find(".cv-app-nome").val().trim();
+            var valor = $(this).find(".cv-app-valor").val();
+            if (nome) apps.push({ nome: nome, valor: valor });
+        });
+        this.apps = apps;
+    }
+});
+</script>
+
+<script type="text/html" data-template-name="converge-tv">
+    <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag"></i> Nome falado</label>
+        <input type="text" id="node-input-name" placeholder="TV sala">
+    </div>
+    <div class="form-row">
+        <label for="node-input-bridge"><i class="fa fa-share-alt"></i> Bridge</label>
+        <input type="text" id="node-input-bridge">
+    </div>
+    <div class="form-row">
+        <label for="node-input-nomeVolume"><i class="fa fa-volume-up"></i> Volume</label>
+        <input type="text" id="node-input-nomeVolume" placeholder="Volume sala (vazio = sem volume)">
+    </div>
+    <div class="form-row" style="margin-bottom:0"><label style="width:auto"><i class="fa fa-th-large"></i> Apps e funções</label></div>
+    <div class="form-row"><ol id="node-input-apps-container"></ol></div>
+    <div class="form-row">
+        <label>&nbsp;</label>
+        <input type="checkbox" id="node-input-passa" style="width:auto;vertical-align:top">
+        <label for="node-input-passa" style="width:70%"> Entrada passa para a saída</label>
+    </div>
+    <div class="form-row">
+        <label for="node-input-mapa"><i class="fa fa-list"></i> Mapa</label>
+        <input type="text" id="node-input-mapa" style="width:70%">
+    </div>
+    <div class="form-tips">Mapa opcional (JSON). Chaves: <code>"ON"</code>, <code>"OFF"</code>, <code>"MUTE"</code>, <code>"UNMUTE"</code>, um volume exato (<code>"VOL30"</code>) ou <code>"VOL"</code> como modelo com <code>{v}</code> (0–100) ou <code>{v255}</code>. Ex.: <code>{"ON":"TV01ON","OFF":"TV01OFF","VOL":"TV01VOL{v}"}</code>. Os apps usam o "valor de saída" da tabela acima.</div>
+    <div class="form-tips">Cada linha vira um dispositivo na Alexa. Para a frase exata
+    ("Alexa, Netflix na TV sala"), crie uma rotina no app Alexa que liga esse dispositivo.</div>
+</script>
+
+<script type="text/html" data-help-name="converge-tv">
+    <p>TV controlada por voz na Alexa (via Matter, sem skill).</p>
+    <p>A Alexa não aceita TVs pelo Matter, então este nó cria dispositivos simples a partir de uma única configuração:</p>
+    <ul>
+        <li><b>Liga/desliga</b> com o nome da TV: "Alexa, ligar TV sala" &rarr; <code>topic: "power"</code>, <code>payload: "ON"</code></li>
+        <li><b>Volume</b> como um dimmer: "Alexa, volume sala em 40%" &rarr; <code>topic: "volume"</code>, <code>payload: 40</code></li>
+        <li><b>Mudo</b>: "Alexa, desligar volume sala" &rarr; <code>topic: "mute"</code>, <code>payload: "ON"</code></li>
+        <li><b>Apps</b>: "Alexa, ligar Netflix sala" &rarr; <code>topic: "app"</code>, <code>payload: "Netflix sala"</code>, <code>code: "netflix"</code></li>
+    </ul>
+    <h3>Saída</h3>
+    <dl class="message-properties">
+        <dt>topic <span class="property-type">string</span></dt><dd>"power", "volume", "mute" ou "app".</dd>
+        <dt>payload <span class="property-type">string | number</span></dt><dd>Comando: "ON"/"OFF", o volume 0–100 ou, para apps, o nome falado.</dd>
+        <dt>code <span class="property-type">any</span></dt><dd>Valor do mapa; para apps, o "valor de saída" da tabela.</dd>
+        <dt>device <span class="property-type">string</span></dt><dd>Nome da TV.</dd>
+        <dt>state <span class="property-type">object</span></dt><dd><code>{power, volume}</code></dd>
+    </dl>
+    <h3>Entrada (feedback, opcional)</h3>
+    <p><code>topic: "power"</code> com "ON"/"OFF", <code>topic: "volume"</code> com 0–100, ou
+    <code>payload: {power, volume}</code>.</p>
+    <h3>Teste recomendado</h3>
+    <p>Verifique se a Alexa não confunde "volume sala" com o volume do próprio Echo. Se confundir, troque o nome
+    (ex.: "som sala").</p>
+    <h3>Entrada passa para a saída</h3>
+    <p>Desmarcada (padrão), a entrada só atualiza o estado na Alexa e o status do nó. Marcada, o que chega na entrada
+    também sai pela saída, no mesmo formato de um comando de voz (<code>msg.payload</code> e <code>msg.code</code> do mapa).
+    Vale para <code>topic</code> "power", "volume", "mute" e "app" (payload = nome falado ou valor do app).
+    Cuidado com laços: não ligue na entrada o retorno do mesmo equipamento que a saída aciona.</p>
+    <h3>Padrão de saída</h3>
+    <p><code>msg.payload</code> é sempre o comando do nó; <code>msg.code</code> é o valor do mapa para esse comando
+    (só existe quando há mapa). Na entrada, uma string do mapa é reconhecida como o estado correspondente.</p>
+</script>

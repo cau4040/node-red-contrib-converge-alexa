@@ -1,0 +1,223 @@
+<script type="text/javascript">
+(function () {
+    var TIPOS = {
+        tomada:       { rotulo: "Tomada / ON-OFF", icone: "font-awesome/fa-power-off", saida: true,
+                        dica: 'Chaves: <code>"ON"</code>, <code>"OFF"</code>. Ex.: <code>{"ON":"TU03ON","OFF":"TU03OFF"}</code>' },
+        generico:     { rotulo: "Genérico ON-OFF (várias strings)", icone: "font-awesome/fa-random", saida: true, lista: true,
+                        dica: 'Chaves: <code>"ON"</code>, <code>"OFF"</code>. Cada valor pode ser uma string ou uma lista enviada em sequência, com o intervalo abaixo entre as strings. Um número na lista é uma pausa em ms naquele ponto. Ex.: <code>{"ON":["F1S2ON","F1S3ON"],"OFF":["F1S2OFF",1000,"F1S3OFF"]}</code>' },
+        luz:          { rotulo: "Luz ON-OFF", icone: "font-awesome/fa-lightbulb-o", saida: true,
+                        dica: 'Chaves: <code>"ON"</code>, <code>"OFF"</code>. Ex.: <code>{"ON":"L01ON","OFF":"L01OFF"}</code>' },
+        dimmer:       { rotulo: "Luz dimerizável", icone: "font-awesome/fa-sun-o", saida: true,
+                        dica: 'Chaves: <code>"ON"</code>, <code>"OFF"</code>, um nível exato (<code>"50"</code>) ou <code>"%"</code> como modelo com <code>{v}</code> (1–100) ou <code>{v255}</code>. Ex.: <code>{"ON":"D01ON","OFF":"D01OFF","%":"D01DIM{v}"}</code>' },
+        porta:        { rotulo: "Sensor de porta/janela", icone: "font-awesome/fa-sign-in", saida: false,
+                        dica: 'Strings que o sensor envia. Chaves: <code>"OPEN"</code>, <code>"CLOSE"</code> (ou <code>"ON"</code>/<code>"OFF"</code>). Ex.: <code>{"OPEN":"S01A","CLOSE":"S01D"}</code>' },
+        movimento:    { rotulo: "Sensor de movimento", icone: "font-awesome/fa-male", saida: false,
+                        dica: 'Strings que o sensor envia. Chaves: <code>"ON"</code> (movimento), <code>"OFF"</code>. Ex.: <code>{"ON":"M01A","OFF":"M01D"}</code>' },
+        umidade:      { rotulo: "Sensor de umidade", icone: "font-awesome/fa-tint", saida: false,
+                        dica: "Recebe a umidade em % (0–100) no payload. O mapa não se aplica a valores numéricos." },
+        luminosidade: { rotulo: "Sensor de luz", icone: "font-awesome/fa-adjust", saida: false,
+                        dica: "Recebe a iluminância em lux no payload. O mapa não se aplica a valores numéricos." },
+        temperatura:  { rotulo: "Sensor de temperatura", icone: "font-awesome/fa-thermometer-half", saida: false,
+                        dica: 'Vale só para o alerta. Chaves: <code>"ON"</code> (alerta), <code>"OFF"</code> (normalizou). Ex.: <code>{"ON":"GEL01A","OFF":"GEL01N"}</code>' },
+        sensor:       { rotulo: "Sensor genérico (fumaça, gás, água…)", icone: "font-awesome/fa-bell", saida: false,
+                        dica: 'Strings que o sensor envia. Chaves: <code>"ON"</code> (ativo/alarme), <code>"OFF"</code> (normal). Ex.: <code>{"ON":"G01A","OFF":"G01N"}</code>' }
+    };
+    var COM_ATRASO = { porta: true, movimento: true, sensor: true };
+
+    RED.nodes.registerType("converge-dispositivo", {
+        category: "converge",
+        color: "#E2D96E",
+        defaults: {
+            name: { value: "Luz sala", required: true },
+            bridge: { value: "", type: "converge-bridge", required: true },
+            tipo: { value: "tomada" },
+            mapa: { value: "" },
+            passa: { value: false },
+            intervaloMs: { value: 300, validate: RED.validators.number(true) },
+            sensorMatter: { value: "contato" },
+            atraso: { value: 0, validate: RED.validators.number(true) },
+            contagem: { value: "normal" },
+            escala: { value: "1" },
+            alertaAcima: { value: "" },
+            alertaAbaixo: { value: "" },
+            histerese: { value: "0.5" },
+            alertaTempo: { value: "0" },
+            outputs: { value: 1 }
+        },
+        inputs: 1,
+        outputs: 1,
+        icon: function () { return (TIPOS[this.tipo] || TIPOS.tomada).icone; },
+        paletteLabel: "dispositivo",
+        label: function () { return this.name || "dispositivo"; },
+        oneditprepare: function () {
+            $("#node-input-mapa").typedInput({ type: "json", types: ["json"] });
+            if (this.intervaloMs === undefined || this.intervaloMs === "") $("#node-input-intervaloMs").val(300);
+            var sel = $("#node-input-tipo");
+            Object.keys(TIPOS).forEach(function (k) { sel.append($("<option>").val(k).text(TIPOS[k].rotulo)); });
+            sel.val(this.tipo || "tomada");
+            sel.on("change", function () {
+                var t = TIPOS[$(this).val()] || TIPOS.tomada;
+                $("#converge-disp-dica").html("Mapa opcional (JSON). " + t.dica);
+                $("#converge-disp-intervalo").toggle(!!t.lista);
+                var tipo = $(this).val();
+                $("#converge-disp-sensorMatter").toggle(tipo === "sensor");
+                $("#converge-disp-contagem").toggle(tipo === "sensor");
+                $(".converge-disp-temp").toggle(tipo === "temperatura");
+                $("#converge-disp-atraso").toggle(!!COM_ATRASO[tipo]);
+                var evento = tipo === "movimento" || (tipo === "sensor" && $("#node-input-contagem").val() === "ativacao");
+                $("#converge-disp-atraso-dica").html(evento
+                    ? "Cada detecção reinicia a contagem; a Alexa mostra movimento e o OFF sai só depois desse tempo sem detecção. 0 = sem atraso (como antes)."
+                    : "A Alexa mostra o estado real na hora; a saída de " + (tipo === "porta" ? "<code>CLOSE</code>" : "<code>OFF</code>") + " espera esse tempo e é cancelada se " + (tipo === "porta" ? "abrir" : "ativar") + " de novo antes. 0 = sem atraso (como antes).");
+            });
+            $("#node-input-contagem").on("change", function () { sel.trigger("change"); });
+            sel.trigger("change");
+            if (this.atraso === undefined || this.atraso === "") $("#node-input-atraso").val(0);
+        },
+        oneditsave: function () {
+            var t = TIPOS[$("#node-input-tipo").val()] || TIPOS.tomada;
+            // sensores só têm saída quando a entrada é repassada
+            var comAlerta = $("#node-input-tipo").val() === "temperatura" &&
+                ($("#node-input-alertaAcima").val().trim() !== "" || $("#node-input-alertaAbaixo").val().trim() !== "");
+            this.outputs = (t.saida || comAlerta || $("#node-input-passa").is(":checked")) ? 1 : 0;
+        }
+    });
+})();
+</script>
+
+<script type="text/html" data-template-name="converge-dispositivo">
+    <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag"></i> Nome falado</label>
+        <input type="text" id="node-input-name" placeholder="Luz sala">
+    </div>
+    <div class="form-row">
+        <label for="node-input-bridge"><i class="fa fa-share-alt"></i> Bridge</label>
+        <input type="text" id="node-input-bridge">
+    </div>
+    <div class="form-row">
+        <label for="node-input-tipo"><i class="fa fa-cube"></i> Tipo</label>
+        <select id="node-input-tipo" style="width:70%"></select>
+    </div>
+    <div class="form-row">
+        <label>&nbsp;</label>
+        <input type="checkbox" id="node-input-passa" style="width:auto;vertical-align:top">
+        <label for="node-input-passa" style="width:70%"> Entrada passa para a saída</label>
+    </div>
+    <div class="form-row">
+        <label for="node-input-mapa"><i class="fa fa-list"></i> Mapa</label>
+        <input type="text" id="node-input-mapa" style="width:70%">
+    </div>
+    <div class="form-row" id="converge-disp-sensorMatter">
+        <label for="node-input-sensorMatter"><i class="fa fa-eye"></i> Na Alexa</label>
+        <select id="node-input-sensorMatter" style="width:70%">
+            <option value="contato">Sensor de contato (Alexa e SmartThings)</option>
+            <option value="vazamento">Vazamento de água (só SmartThings)</option>
+            <option value="fumaca">Alarme de fumaça (só SmartThings)</option>
+            <option value="co">Alarme de CO (só SmartThings)</option>
+        </select>
+    </div>
+    <div class="form-row converge-disp-temp">
+        <label for="node-input-escala"><i class="fa fa-calculator"></i> Entrada</label>
+        <select id="node-input-escala" style="width:70%">
+            <option value="1">já em °C (ex.: 7.0)</option>
+            <option value="10">em décimos, dividir por 10 (Tuya: 70 = 7,0 °C)</option>
+            <option value="100">em centésimos, dividir por 100</option>
+        </select>
+    </div>
+    <div class="form-row converge-disp-temp">
+        <label for="node-input-alertaAcima"><i class="fa fa-exclamation-triangle"></i> Alerta acima</label>
+        <input type="text" id="node-input-alertaAcima" style="width:70px" placeholder="ex.: 8"> °C
+        <span style="margin-left:14px">abaixo</span>
+        <input type="text" id="node-input-alertaAbaixo" style="width:70px" placeholder="opcional"> °C
+    </div>
+    <div class="form-row converge-disp-temp">
+        <label for="node-input-alertaTempo"><i class="fa fa-clock-o"></i> Confirmar</label>
+        <input type="text" id="node-input-alertaTempo" style="width:70px"> min fora do limite
+        <span style="margin-left:14px">histerese</span>
+        <input type="text" id="node-input-histerese" style="width:60px"> °C
+    </div>
+    <div class="form-tips converge-disp-temp" style="margin-bottom:12px">
+        Ao passar do limite sai <code>"ON"</code>; ao voltar (limite − histerese) sai <code>"OFF"</code>. Uma mensagem por mudança.
+        <b>Confirmar</b> evita alerta falso de porta aberta por pouco tempo (0 = alerta na hora). Vazio = sem alerta.
+    </div>
+    <div class="form-row" id="converge-disp-contagem">
+        <label for="node-input-contagem"><i class="fa fa-repeat"></i> Contar a partir</label>
+        <select id="node-input-contagem" style="width:70%">
+            <option value="normal">da volta ao normal (sensor envia OFF)</option>
+            <option value="ativacao">de cada ativação (sensor só envia ON)</option>
+        </select>
+    </div>
+    <div class="form-row" id="converge-disp-atraso">
+        <label for="node-input-atraso"><i class="fa fa-hourglass-half"></i> Desligar após</label>
+        <input type="text" id="node-input-atraso" style="width:60px"> segundos
+        <div class="form-tips" id="converge-disp-atraso-dica" style="margin-top:6px"></div>
+    </div>
+    <div class="form-row" id="converge-disp-intervalo">
+        <label for="node-input-intervaloMs"><i class="fa fa-clock-o"></i> Intervalo</label>
+        <input type="text" id="node-input-intervaloMs" style="width:60px"> ms entre as strings da lista
+    </div>
+    <div class="form-tips" id="converge-disp-dica"></div>
+</script>
+
+<script type="text/html" data-help-name="converge-dispositivo">
+    <p>Dispositivo padrão para a Alexa (via Matter, sem skill). O tipo é escolhido no próprio nó.</p>
+    <h3>Tipos com comando de voz (têm saída)</h3>
+    <ul>
+        <li><b>Genérico ON-OFF</b>: como a tomada, mas aceita várias strings por comando (veja abaixo)</li>
+        <li><b>Tomada / ON-OFF</b> e <b>Luz ON-OFF</b>: "Alexa, ligar luz sala" &rarr; <code>payload: "ON"</code></li>
+        <li><b>Luz dimerizável</b>: "Alexa, luz sala em 50%" &rarr; <code>payload: 50</code>; ligar/desligar &rarr; <code>"ON"</code>/<code>"OFF"</code></li>
+    </ul>
+    <p>A entrada é o feedback do estado real (<code>"ON"</code>, <code>"OFF"</code>, um nível 1–100 ou
+    <code>{power, level}</code>) e não gera saída.</p>
+    <h3>Sensores (só entrada)</h3>
+    <ul>
+        <li><b>Porta/janela</b>: <code>"OPEN"</code>/<code>"CLOSE"</code> (ou true/false)</li>
+        <li><b>Movimento</b>: <code>"ON"</code>/<code>"OFF"</code> (ou true/false)</li>
+        <li><b>Umidade</b>: número em %</li>
+        <li><b>Luz</b>: número em lux</li>
+        <li><b>Sensor genérico</b>: <code>"ON"</code> (ativo/alarme) / <code>"OFF"</code> (normal), ou true/false. Para fumaça, gás, água etc.</li>
+    </ul>
+    <h3>Sensor de temperatura</h3>
+    <p>Recebe a temperatura no <code>msg.payload</code> e mostra na Alexa/SmartThings. <b>Entrada</b>: escolha "dividir por 10" para ligar direto um Tuya Status (ex.: <code>temp_current_external</code> = 70 → 7,0 °C). Aceita vírgula ("7,5").</p>
+    <p><b>Alerta</b> (opcional): com <i>acima</i> e/ou <i>abaixo</i> preenchidos, o nó ganha saída e envia:</p>
+    <ul>
+        <li><code>msg.payload = "ON"</code> quando sai do limite (<code>msg.motivo</code> = <code>"acima"</code> ou <code>"abaixo"</code>);</li>
+        <li><code>msg.payload = "OFF"</code> quando volta, já descontada a <b>histerese</b> (padrão 0,5 °C), para não ficar alternando no limite (<code>msg.motivo = "normal"</code>).</li>
+    </ul>
+    <p>A mensagem traz também <code>msg.alerta</code> (true/false), <code>msg.temperatura</code>, <code>msg.limite</code> e <code>msg.code</code> se houver mapa. <b>Confirmar</b> (min): só alerta se continuar fora do limite esse tempo — útil em geladeira, para a porta aberta por pouco tempo não disparar.</p>
+    <p>Com <b>Entrada passa para a saída</b>, cada leitura também sai (payload = temperatura em °C). Para diferenciar, as mensagens de alerta têm <code>msg.alerta</code> definido.</p>
+    <p>Para receber o alerta no SmartThings/Alexa, ligue a saída num <i>dispositivo</i> do tipo <b>Sensor genérico</b> (ex.: "Alerta geladeira").</p>
+    <h3>Sensor genérico: como aparece na Alexa</h3>
+    <ul>
+        <li><b>Sensor de contato</b> (padrão): aparece como abrir/fechar (ativo = aberto). <b>Reconhecido pela Alexa</b> (rotinas) e pelo SmartThings. Use quando a Alexa precisa ver o sensor.</li>
+        <li><b>Vazamento de água</b>, <b>Alarme de fumaça</b>, <b>Alarme de CO</b>: tipos Matter próprios. <b>Reconhecidos pelo SmartThings</b>, com o tipo certo e alertas no celular; <b>a Alexa não mostra</b> esses tipos (testado). Use quando os alertas/rotinas forem pelo SmartThings.</li>
+    </ul>
+    <p>Mudar "Na Alexa" troca o tipo Matter: o dispositivo é recriado e pode precisar ser redescoberto.</p>
+    <h3>Desligar após (porta, movimento, sensor genérico)</h3>
+    <p>Substitui a função externa de temporização (ex.: banheiro). <b>0</b> mantém o comportamento original.</p>
+    <ul>
+        <li><b>Movimento</b>: cada <code>ON</code> reinicia a contagem. A Alexa mostra "movimento" e o <code>OFF</code> só sai depois do tempo sem nova detecção.
+            O <code>OFF</code> do sensor real não corta a contagem.</li>
+        <li><b>Porta e sensor genérico</b>: a Alexa recebe o estado real na hora; a saída de fechamento (<code>CLOSE</code>/<code>OFF</code>) espera o tempo e é cancelada se abrir/ativar de novo antes.</li>
+        <li><b>Sensor genérico com "Contar a partir de cada ativação"</b>: para sensores que só enviam ON. Funciona como o movimento: cada ON reinicia a contagem e o OFF sai sozinho no fim.</li>
+    </ul>
+    <p>Com tempo configurado, só sai mensagem quando o estado muda (o <code>ON</code> repetido não sai de novo) e a mensagem traz <code>msg.motivo</code> = <code>"entrada"</code> ou <code>"tempo"</code>.
+    A saída só existe com <b>Entrada passa para a saída</b> marcada. A contagem continua após deploy/reinício do Node-RED.</p>
+    <p>Porta e movimento podem disparar rotinas no app Alexa.</p>
+    <h3>Mapa</h3>
+    <p>Nos tipos com saída, associa a cada comando a string do seu equipamento, que sai em <code>msg.code</code>.
+    Nos sensores, o mapa traduz as strings recebidas (ex.: <code>"S01A"</code> &rarr; aberta).</p>
+    <h3>Tipo Genérico: várias strings por comando</h3>
+    <p>Só neste tipo o valor do mapa pode ser uma lista: <code>{"ON": ["F1S2ON", "F1S3ON"], "OFF": ["F1S2OFF", "F1S3OFF"]}</code>.
+    O nó envia uma mensagem por string, em ordem, com o "Intervalo" entre elas: <code>msg.payload</code> é o mesmo comando
+    em todas, <code>msg.code</code> é a string da vez e <code>msg.sequence</code> traz <code>{index, count}</code>.
+    Um número dentro da lista é uma pausa em ms naquele ponto: <code>["F1S2ON", 1000, "F1S3ON"]</code>.
+    Na entrada, qualquer string da lista é reconhecida como o estado da chave.</p>
+    <h3>Entrada passa para a saída</h3>
+    <p>Desmarcada (padrão), a entrada só atualiza o estado na Alexa e o status do nó. Marcada, o que chega na entrada
+    também sai pela saída, no mesmo formato de um comando de voz (<code>msg.payload</code> e <code>msg.code</code> do mapa).
+    Nos sensores, o nó ganha uma saída: o sensor real ligado na entrada atualiza a Alexa e aciona o fluxo ao mesmo tempo.
+    Cuidado com laços: não ligue na entrada o retorno do mesmo equipamento que a saída aciona.</p>
+    <h3>Padrão de saída</h3>
+    <p><code>msg.payload</code> é sempre o comando do nó; <code>msg.code</code> é o valor do mapa para esse comando
+    (só existe quando há mapa). Na entrada, uma string do mapa é reconhecida como o estado correspondente.</p>
+</script>

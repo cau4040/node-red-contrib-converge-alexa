@@ -1,0 +1,108 @@
+<script type="text/javascript">
+RED.nodes.registerType("converge-ar", {
+    category: "converge",
+    color: "#7FC7E3",
+    defaults: {
+        name: { value: "Ar sala", required: true },
+        bridge: { value: "", type: "converge-bridge", required: true },
+        tipo: { value: "ac" },
+        min: { value: 17, required: true, validate: RED.validators.number() },
+        max: { value: 30, required: true, validate: RED.validators.number() },
+        usaQuente: { value: true },
+        limite: { value: 25, validate: RED.validators.number() },
+        tempLiga: { value: true },
+        mapa: { value: "" },
+        passa: { value: false }
+    },
+    inputs: 1,
+    outputs: 1,
+    icon: "font-awesome/fa-snowflake-o",
+    paletteLabel: "ar-condicionado",
+    label: function () { return this.name || "ar-condicionado"; },
+    oneditprepare: function () {
+        $("#node-input-mapa").typedInput({ type: "json", types: ["json"] });
+        $("#node-input-usaQuente").on("change", function () {
+            $("#converge-ar-limite").toggle($(this).is(":checked"));
+        }).trigger("change");
+    }
+});
+</script>
+
+<script type="text/html" data-template-name="converge-ar">
+    <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag"></i> Nome falado</label>
+        <input type="text" id="node-input-name" placeholder="Ar sala">
+    </div>
+    <div class="form-row">
+        <label for="node-input-bridge"><i class="fa fa-share-alt"></i> Bridge</label>
+        <input type="text" id="node-input-bridge">
+    </div>
+    <div class="form-row">
+        <label for="node-input-tipo"><i class="fa fa-cube"></i> Tipo Matter</label>
+        <select id="node-input-tipo" style="width:70%">
+            <option value="ac">Ar-condicionado (liga/desliga + temperatura)</option>
+            <option value="termostato">Termostato (alternativa para teste)</option>
+        </select>
+    </div>
+    <div class="form-row">
+        <label><i class="fa fa-thermometer-half"></i> Faixa (°C)</label>
+        <input type="text" id="node-input-min" style="width:60px"> a
+        <input type="text" id="node-input-max" style="width:60px">
+    </div>
+    <div class="form-row">
+        <label>&nbsp;</label>
+        <input type="checkbox" id="node-input-usaQuente" style="width:auto;vertical-align:top">
+        <label for="node-input-usaQuente" style="width:70%"> Aparelho quente/frio</label>
+    </div>
+    <div class="form-row" id="converge-ar-limite">
+        <label for="node-input-limite"><i class="fa fa-exchange"></i> Frio até</label>
+        <input type="text" id="node-input-limite" style="width:60px"> °C (acima disso, <code>mode: "quente"</code>)
+    </div>
+    <div class="form-row">
+        <label>&nbsp;</label>
+        <input type="checkbox" id="node-input-tempLiga" style="width:auto;vertical-align:top">
+        <label for="node-input-tempLiga" style="width:70%"> Pedir temperatura liga o ar</label>
+    </div>
+    <div class="form-row">
+        <label>&nbsp;</label>
+        <input type="checkbox" id="node-input-passa" style="width:auto;vertical-align:top">
+        <label for="node-input-passa" style="width:70%"> Entrada passa para a saída</label>
+    </div>
+    <div class="form-row">
+        <label for="node-input-mapa"><i class="fa fa-list"></i> Mapa</label>
+        <input type="text" id="node-input-mapa" style="width:70%" placeholder='{"OFF":"...","23":"..."}'>
+    </div>
+    <div class="form-tips">Mapa opcional: JSON com chaves <code>"ON"</code>, <code>"OFF"</code> ou a temperatura
+    (<code>"23"</code>). O valor correspondente sai em <code>msg.code</code> (ex.: código IR); <code>msg.payload</code> continua sendo o comando.</div>
+</script>
+
+<script type="text/html" data-help-name="converge-ar">
+    <p>Ar-condicionado controlado por voz na Alexa (via Matter, sem skill).</p>
+    <h3>Frases</h3>
+    <ul>
+        <li>"Alexa, ligar ar sala" &rarr; <code>payload: "ON"</code></li>
+        <li>"Alexa, desligar ar sala" &rarr; <code>payload: "OFF"</code></li>
+        <li>"Alexa, ar sala em 23 graus" &rarr; <code>payload: 23</code></li>
+        <li>"Alexa, ligar ar sala em 23 graus" &rarr; <code>payload: 23</code> (um único comando)</li>
+    </ul>
+    <h3>Saída</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">string | number</span></dt><dd>"ON", "OFF" ou a temperatura.</dd>
+        <dt>mode <span class="property-type">string</span></dt><dd>"frio" até o limite configurado, "quente" acima dele.</dd>
+        <dt>state <span class="property-type">object</span></dt><dd>Estado completo <code>{power, temp, mode}</code>, útil para IR.</dd>
+        <dt>code <span class="property-type">any</span></dt><dd>Valor do Mapa, quando houver chave correspondente.</dd>
+        <dt>topic <span class="property-type">string</span></dt><dd>Nome do dispositivo.</dd>
+    </dl>
+    <h3>Entrada (feedback, opcional)</h3>
+    <p><code>"ON"</code>/<code>"OFF"</code>, um número (temperatura) ou <code>{power, temp}</code> atualizam o estado
+    mostrado na Alexa sem gerar saída. Com <code>topic: "temperature"</code>, o payload é a temperatura ambiente
+    de um sensor; sem sensor, a temperatura ambiente espelha a temperatura pedida.</p>
+    <h3>Entrada passa para a saída</h3>
+    <p>Desmarcada (padrão), a entrada só atualiza o estado na Alexa e o status do nó. Marcada, o que chega na entrada
+    também sai pela saída, no mesmo formato de um comando de voz (<code>msg.payload</code> e <code>msg.code</code> do mapa).
+    Serve para um gatilho do fluxo (um sensor de temperatura, um horário) acionar o aparelho: <code>"ON"</code>, <code>"OFF"</code> ou a temperatura.
+    Cuidado com laços: não ligue na entrada o retorno do mesmo equipamento que a saída aciona.</p>
+    <h3>Padrão de saída</h3>
+    <p><code>msg.payload</code> é sempre o comando do nó; <code>msg.code</code> é o valor do mapa para esse comando
+    (só existe quando há mapa). Na entrada, uma string do mapa é reconhecida como o estado correspondente.</p>
+</script>

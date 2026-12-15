@@ -1,0 +1,115 @@
+<script type="text/javascript">
+RED.nodes.registerType("converge-cortina", {
+    category: "converge",
+    color: "#D8BFD8",
+    defaults: {
+        name: { value: "Cortina sala", required: true },
+        bridge: { value: "", type: "converge-bridge", required: true },
+        modo: { value: "direto" },
+        tempoAbrir: { value: 20, validate: RED.validators.number() },
+        tempoFechar: { value: 20, validate: RED.validators.number() },
+        pausaMs: { value: 1000, validate: RED.validators.number(true) },
+        inverter: { value: false },
+        mapa: { value: "" },
+        passa: { value: false }
+    },
+    inputs: 1,
+    outputs: 1,
+    icon: "font-awesome/fa-columns",
+    paletteLabel: "cortina",
+    label: function () { return this.name || "cortina"; },
+    oneditprepare: function () {
+        $("#node-input-mapa").typedInput({ type: "json", types: ["json"] });
+        // Nós criados antes da 0.2.1 não têm esse campo salvo: mostra o padrão em vez de vazio.
+        if (this.pausaMs === undefined || this.pausaMs === "") $("#node-input-pausaMs").val(1000);
+        $("#node-input-modo").on("change", function () {
+            $(".converge-cortina-tempo").toggle($(this).val() === "tempo");
+        }).trigger("change");
+    }
+});
+</script>
+
+<script type="text/html" data-template-name="converge-cortina">
+    <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag"></i> Nome falado</label>
+        <input type="text" id="node-input-name" placeholder="Cortina sala">
+    </div>
+    <div class="form-row">
+        <label for="node-input-bridge"><i class="fa fa-share-alt"></i> Bridge</label>
+        <input type="text" id="node-input-bridge">
+    </div>
+    <div class="form-row">
+        <label for="node-input-modo"><i class="fa fa-cog"></i> Modo</label>
+        <select id="node-input-modo" style="width:70%">
+            <option value="direto">Direto (o motor aceita posição ou tem retorno)</option>
+            <option value="tempo">Temporizado (só abre/fecha/para, sem retorno)</option>
+        </select>
+    </div>
+    <div class="form-row converge-cortina-tempo">
+        <label for="node-input-tempoAbrir"><i class="fa fa-clock-o"></i> Tempo abrir</label>
+        <input type="text" id="node-input-tempoAbrir" style="width:60px"> s (curso completo)
+    </div>
+    <div class="form-row converge-cortina-tempo">
+        <label for="node-input-tempoFechar"><i class="fa fa-clock-o"></i> Tempo fechar</label>
+        <input type="text" id="node-input-tempoFechar" style="width:60px"> s (curso completo)
+    </div>
+    <div class="form-row converge-cortina-tempo">
+        <label for="node-input-pausaMs"><i class="fa fa-pause"></i> Pausa inversão</label>
+        <input type="text" id="node-input-pausaMs" style="width:60px"> ms entre parar e acionar o sentido oposto
+    </div>
+    <div class="form-row">
+        <label>&nbsp;</label>
+        <input type="checkbox" id="node-input-inverter" style="width:auto;vertical-align:top">
+        <label for="node-input-inverter" style="width:70%"> Inverter sentido (se a Alexa abrir quando deveria fechar)</label>
+    </div>
+    <div class="form-row">
+        <label>&nbsp;</label>
+        <input type="checkbox" id="node-input-passa" style="width:auto;vertical-align:top">
+        <label for="node-input-passa" style="width:70%"> Entrada passa para a saída</label>
+    </div>
+    <div class="form-row">
+        <label for="node-input-mapa"><i class="fa fa-list"></i> Mapa</label>
+        <input type="text" id="node-input-mapa" style="width:70%">
+    </div>
+    <div class="form-tips">Mapa opcional (JSON). Chaves: <code>"OPEN"</code>, <code>"CLOSE"</code>, <code>"STOP"</code> (ou <code>"STOP_OPEN"</code> / <code>"STOP_CLOSE"</code>), uma porcentagem exata (<code>"30"</code>) ou <code>"%"</code> como modelo para qualquer porcentagem, com <code>{v}</code> (0–100), <code>{inv}</code> (100−v) ou <code>{v255}</code>. Ex.: <code>{"OPEN":"TU01ON","STOP_OPEN":"TU01OFF","CLOSE":"TU02ON","STOP_CLOSE":"TU02OFF"}</code></div>
+</script>
+
+<script type="text/html" data-help-name="converge-cortina">
+    <p>Cortina ou persiana controlada por voz na Alexa (via Matter, sem skill).</p>
+    <h3>Frases</h3>
+    <ul>
+        <li>"Alexa, abrir cortina sala" &rarr; <code>payload: "OPEN"</code></li>
+        <li>"Alexa, fechar cortina sala" &rarr; <code>payload: "CLOSE"</code></li>
+        <li>"Alexa, cortina sala em 60%" &rarr; <code>payload: 60</code> (modo direto)</li>
+    </ul>
+    <h3>Modo direto</h3>
+    <p>Repassa o comando. A porcentagem é "% aberta": 100 = totalmente aberta, 0 = fechada.</p>
+    <h3>Modo temporizado</h3>
+    <p>Para motores sem retorno de posição. O nó estima a posição pelo tempo de curso: envia
+    <code>"OPEN"</code> ou <code>"CLOSE"</code>, e ao atingir o alvo envia <code>"STOP"</code>.
+    "Cortina em 60%" vira abrir ou fechar pelo tempo proporcional.
+    Se o sentido for invertido com o motor em movimento, o nó envia a parada, espera a "pausa de inversão" e só então aciona o sentido oposto.
+    Pedidos repetidos pela Alexa para o mesmo destino são ignorados. O alvo vai em <code>msg.target</code> e a
+    duração prevista em <code>msg.duration</code> (ms).</p>
+    <h3>Saída</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">string | number</span></dt><dd>"OPEN", "CLOSE", "STOP" ou a porcentagem.</dd>
+        <dt>position <span class="property-type">number</span></dt><dd>Posição atual estimada (% aberta).</dd>
+        <dt>topic <span class="property-type">string</span></dt><dd>Nome do dispositivo.</dd>
+    </dl>
+    <h3>Mapa</h3>
+    <p>Associa a cada comando a string do seu equipamento, que sai em <code>msg.code</code>.
+    No modo temporizado, <code>"STOP_OPEN"</code> e <code>"STOP_CLOSE"</code> permitem strings diferentes para parar depois de abrir ou de fechar.
+    Na entrada, uma string do mapa é reconhecida como o estado correspondente.</p>
+    <h3>Entrada (feedback, opcional)</h3>
+    <p>Um número 0–100 (% aberta), <code>"OPEN"</code>, <code>"CLOSE"</code> ou <code>"STOP"</code> atualizam a posição
+    mostrada na Alexa sem gerar saída. Use quando a cortina for acionada por outro controle.</p>
+    <h3>Entrada passa para a saída</h3>
+    <p>Desmarcada (padrão), a entrada só atualiza o estado na Alexa e o status do nó. Marcada, o que chega na entrada
+    também sai pela saída, no mesmo formato de um comando de voz (<code>msg.payload</code> e <code>msg.code</code> do mapa).
+    A entrada é executada como um comando: <code>"OPEN"</code>, <code>"CLOSE"</code>, <code>"STOP"</code> ou a porcentagem, inclusive com o curso temporizado.
+    Cuidado com laços: não ligue na entrada o retorno do mesmo equipamento que a saída aciona.</p>
+    <h3>Padrão de saída</h3>
+    <p><code>msg.payload</code> é sempre o comando do nó; <code>msg.code</code> é o valor do mapa para esse comando
+    (só existe quando há mapa). Na entrada, uma string do mapa é reconhecida como o estado correspondente.</p>
+</script>

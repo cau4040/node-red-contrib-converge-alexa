@@ -1,0 +1,120 @@
+[
+ {
+  "id": "cvtab",
+  "type": "tab",
+  "label": "Converge Alexa - exemplo"
+ },
+ {
+  "id": "cvbr",
+  "type": "converge-bridge",
+  "name": "Converge",
+  "port": 5540
+ },
+ {
+  "id": "cvar",
+  "type": "converge-ar",
+  "z": "cvtab",
+  "name": "Ar sala",
+  "bridge": "cvbr",
+  "tipo": "ac",
+  "min": 17,
+  "max": 30,
+  "usaQuente": true,
+  "limite": 25,
+  "tempLiga": true,
+  "mapa": "",
+  "x": 180,
+  "y": 80,
+  "wires": [
+   [
+    "cvdbg"
+   ]
+  ]
+ },
+ {
+  "id": "cvct",
+  "type": "converge-cortina",
+  "z": "cvtab",
+  "name": "Cortina sala",
+  "bridge": "cvbr",
+  "modo": "tempo",
+  "tempoAbrir": 20,
+  "tempoFechar": 20,
+  "inverter": false,
+  "x": 190,
+  "y": 140,
+  "wires": [
+   [
+    "cvdbg"
+   ]
+  ],
+  "mapa": "{\"OPEN\":\"TU01ON\",\"STOP_OPEN\":\"TU01OFF\",\"CLOSE\":\"TU02ON\",\"STOP_CLOSE\":\"TU02OFF\"}"
+ },
+ {
+  "id": "cvtv",
+  "type": "converge-tv",
+  "z": "cvtab",
+  "name": "TV sala",
+  "bridge": "cvbr",
+  "nomeVolume": "Volume sala",
+  "apps": [
+   {
+    "nome": "Netflix sala",
+    "valor": "netflix"
+   },
+   {
+    "nome": "Prime sala",
+    "valor": "prime"
+   }
+  ],
+  "x": 170,
+  "y": 200,
+  "wires": [
+   [
+    "cvdbg"
+   ]
+  ]
+ },
+ {
+  "id": "cvlz",
+  "type": "converge-dispositivo",
+  "z": "cvtab",
+  "name": "Luz sala",
+  "bridge": "cvbr",
+  "tipo": "dimmer",
+  "mapa": "{\"ON\":\"D01ON\",\"OFF\":\"D01OFF\",\"%\":\"D01DIM{v}\"}",
+  "outputs": 1,
+  "x": 180,
+  "y": 260,
+  "wires": [
+   [
+    "cvdbg"
+   ]
+  ]
+ },
+ {
+  "id": "cvpt",
+  "type": "converge-dispositivo",
+  "z": "cvtab",
+  "name": "Porta sala",
+  "bridge": "cvbr",
+  "tipo": "porta",
+  "mapa": "{\"OPEN\":\"S01A\",\"CLOSE\":\"S01D\"}",
+  "outputs": 0,
+  "x": 180,
+  "y": 320,
+  "wires": []
+ },
+ {
+  "id": "cvdbg",
+  "type": "debug",
+  "z": "cvtab",
+  "name": "saída Alexa",
+  "active": true,
+  "tosidebar": true,
+  "complete": "true",
+  "x": 420,
+  "y": 140,
+  "wires": []
+ }
+]
